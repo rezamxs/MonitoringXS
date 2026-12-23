@@ -113,7 +113,7 @@ public sealed class HistoryPageViewModelTests
     }
 
     [Fact]
-    public async Task InitializeDeduplicatesSameDisplayNameKeepingLatest()
+    public async Task InitializeKeepsDistinctLogicalApplicationsWithSameDisplayName()
     {
         DateTimeOffset now = new(2026, 7, 29, 9, 0, 0, TimeSpan.Zero);
         FakeHistoryStore store = new(
@@ -135,13 +135,15 @@ public sealed class HistoryPageViewModelTests
 
         await viewModel.InitializeAsync(CancellationToken.None);
 
-        Assert.Equal(2, viewModel.Applications.Count);
+        Assert.Equal(3, viewModel.Applications.Count);
         Assert.Equal("app-new", viewModel.Applications[0].LogicalApplicationId);
+        Assert.Equal("other", viewModel.Applications[1].LogicalApplicationId);
+        Assert.Equal("app-old", viewModel.Applications[2].LogicalApplicationId);
         Assert.Equal("app-new", viewModel.SelectedApplication!.LogicalApplicationId);
     }
 
     [Fact]
-    public async Task InitializeHidesApplicationsNotUpdatedInLastFiveMinutes()
+    public async Task InitializeShowsClosedApplicationsWithinRetention()
     {
         DateTimeOffset now = new(2026, 7, 29, 9, 0, 0, TimeSpan.Zero);
         FakeHistoryStore store = new(
@@ -162,8 +164,9 @@ public sealed class HistoryPageViewModelTests
 
         await viewModel.InitializeAsync(CancellationToken.None);
 
-        Assert.Single(viewModel.Applications);
+        Assert.Equal(2, viewModel.Applications.Count);
         Assert.Equal("running", viewModel.Applications[0].LogicalApplicationId);
+        Assert.Equal("closed", viewModel.Applications[1].LogicalApplicationId);
     }
 
     [Fact]

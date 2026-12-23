@@ -59,6 +59,16 @@ public sealed class PrivilegedBrokerManagementScriptTests
         Assert.DoesNotContain("Write-Output \"SID", Script, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void ElevatedRelaunchQuotesArgumentsAndDropsEphemeralLogonSid()
+    {
+        Assert.Contains("function ConvertTo-NativeArgument", Script, StringComparison.Ordinal);
+        Assert.Contains("ConvertTo-NativeArgument ([string]$_)", Script, StringComparison.Ordinal);
+        Assert.Contains("-ArgumentList $quotedArguments", Script, StringComparison.Ordinal);
+        Assert.Contains("IsAccountSid()", Script, StringComparison.Ordinal);
+        Assert.DoesNotContain("--logon-sid", Script, StringComparison.Ordinal);
+    }
+
     private static string FindRepositoryRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);

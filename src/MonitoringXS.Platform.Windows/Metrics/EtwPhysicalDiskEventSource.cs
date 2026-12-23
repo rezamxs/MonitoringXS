@@ -13,6 +13,7 @@ namespace MonitoringXS.Platform.Windows.Metrics;
 public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetworkEventSource, IDisposable, IAsyncDisposable
 {
     private const int SystemProcessId = 4;
+    private static readonly string[] IssuingThreadPayloadNames = ["IssuingThreadId", "IssuingThreadID"];
     public const string SessionName = "MonitoringXS.KernelMetrics.v1";
     public const int EventQueueCapacity = 16_384;
     public const int NetworkEventQueueCapacity = 16_384;
@@ -98,9 +99,10 @@ public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetw
                 {
                 }
             }
+
+            Interlocked.Exchange(ref _etwEventsLost, eventsLost);
         }
 
-        Interlocked.Exchange(ref _etwEventsLost, eventsLost);
         int depthBeforeDrain = _events.Reader.Count;
         List<PhysicalDiskIoEvent> events = CreateDrainBuffer<PhysicalDiskIoEvent>(depthBeforeDrain);
         while (_events.Reader.TryRead(out PhysicalDiskIoEvent? diskEvent))
@@ -167,9 +169,10 @@ public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetw
                 {
                 }
             }
+
+            Interlocked.Exchange(ref _etwEventsLost, eventsLost);
         }
 
-        Interlocked.Exchange(ref _etwEventsLost, eventsLost);
         int depthBeforeDrain = _networkEvents.Reader.Count;
         List<NetworkTrafficEvent> events = CreateDrainBuffer<NetworkTrafficEvent>(depthBeforeDrain);
         while (_networkEvents.Reader.TryRead(out NetworkTrafficEvent? networkEvent))
@@ -276,7 +279,10 @@ public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetw
         {
         }
 
-        _shutdown.Dispose();
+        if (runTask is null || runTask.IsCompleted)
+        {
+            _shutdown.Dispose();
+        }
         GC.SuppressFinalize(this);
     }
 
@@ -312,7 +318,10 @@ public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetw
             }
         }
 
-        _shutdown.Dispose();
+        if (runTask is null || runTask.IsCompleted)
+        {
+            _shutdown.Dispose();
+        }
         GC.SuppressFinalize(this);
     }
 
@@ -360,6 +369,9 @@ public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetw
             {
                 _session = session;
                 _source = session.Source;
+                Interlocked.Exchange(ref _etwEventsLost, 0);
+                Interlocked.Exchange(ref _lastReportedEtwEventsLost, 0);
+                Interlocked.Exchange(ref _lastReportedNetworkEtwEventsLost, 0);
             }
 
             KernelTraceEventParser parser = new(session.Source, KernelTraceEventParser.ParserTrackingOptions.None);
@@ -673,7 +685,7 @@ public sealed class EtwPhysicalDiskEventSource : IPhysicalDiskEventSource, INetw
 
     private static int ReadIssuingThreadId(DiskIOTraceData data)
     {
-        foreach (string name in new[] { "IssuingThreadId", "IssuingThreadID" })
+        foreach (string name in IssuingThreadPayloadNames)
         {
             int index = data.PayloadIndex(name);
             if (index >= 0 && data.PayloadValue(index) is object value)

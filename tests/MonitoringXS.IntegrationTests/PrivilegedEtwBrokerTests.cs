@@ -789,6 +789,50 @@ public sealed class PrivilegedEtwBrokerTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    [Fact]
+    public async Task ProbeAsyncDoesNotIssueReadCommands()
+    {
+        RecordingProbeTransport transport = new();
+        await using PrivilegedEtwBrokerClient client = new(transport);
+
+        (MetricAvailability availability, string? detail) =
+            await client.ProbeAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(MetricAvailability.Available, availability);
+        Assert.Null(detail);
+        Assert.Equal(1, transport.ProbeCalls);
+        Assert.Equal(0, transport.ExchangeCalls);
+    }
+
+    private sealed class RecordingProbeTransport : IPrivilegedEtwBrokerTransport
+    {
+        public int ProbeCalls { get; private set; }
+
+        public int ExchangeCalls { get; private set; }
+
+        public ValueTask<BrokerTransportResponse> ExchangeAsync(
+            BrokerCommand command,
+            byte[] payload,
+            CancellationToken cancellationToken)
+        {
+            ExchangeCalls++;
+            return ValueTask.FromException<BrokerTransportResponse>(
+                new InvalidOperationException("Probe must not issue read commands."));
+        }
+
+        public ValueTask ProbeAsync(CancellationToken cancellationToken)
+        {
+            ProbeCalls++;
+            return ValueTask.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class CancellingTransport : IPrivilegedEtwBrokerTransport
     {
         public bool Disposed { get; private set; }

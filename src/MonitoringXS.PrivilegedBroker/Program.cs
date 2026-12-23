@@ -34,7 +34,7 @@ internal static class Program
                 ? BrokerStartupDiagnostics.Write
                 : null;
             diagnostic?.Invoke($"identity-resolved userSid={endpoint!.UserSid} session={endpoint.SessionId} pipe={endpoint.PipeName}");
-            return WindowsServiceHost.Run(token => RunBrokerAsync(endpoint!, token, diagnostic));
+            return WindowsServiceHost.Run((token, onReady) => RunBrokerAsync(endpoint!, token, diagnostic, onReady));
         }
 
         if (args is ["--console"])
@@ -142,19 +142,21 @@ internal static class Program
     private static async Task RunBrokerAsync(
         BrokerPipeEndpoint endpoint,
         CancellationToken cancellationToken,
-        Action<string>? diagnostic = null)
+        Action<string>? diagnostic = null,
+        Action? onReady = null)
     {
         diagnostic?.Invoke("service-started");
         await using PrivilegedEtwBrokerServer server = new(endpoint, diagnostic);
         diagnostic?.Invoke("broker-server-created");
-        await server.RunAsync(cancellationToken).ConfigureAwait(false);
+        await server.RunAsync(cancellationToken, onReady).ConfigureAwait(false);
     }
 }
 
 internal static class BrokerStartupDiagnostics
 {
+    private const long MaximumLogBytes = 1 * 1024 * 1024;
     private static readonly object Gate = new();
-    private static string? _path = Path.Combine(
+    private static readonly string LogPath = Path.Combine(
         AppContext.BaseDirectory,
         "startup.log");
 
@@ -164,8 +166,14 @@ internal static class BrokerStartupDiagnostics
         {
             lock (Gate)
             {
+                FileInfo info = new(LogPath);
+                if (info.Exists && info.Length >= MaximumLogBytes)
+                {
+                    File.Move(LogPath, LogPath + ".1", overwrite: true);
+                }
+
                 File.AppendAllText(
-                    _path!,
+                    LogPath,
                     $"{DateTimeOffset.UtcNow:O} {message}{Environment.NewLine}");
             }
         }
@@ -191,11 +199,12 @@ internal static class WindowsServiceHost
     private static readonly ServiceMainCallback ServiceMainDelegate = ServiceMain;
     private static readonly ServiceControlHandler ControlHandlerDelegate = ControlHandler;
     private static readonly CancellationTokenSource Shutdown = new();
-    private static Func<CancellationToken, Task>? _run;
+    private static readonly object StatusGate = new();
+    private static Func<CancellationToken, Action, Task>? _run;
     private static nint _statusHandle;
     private static ServiceStatus _status;
 
-    public static int Run(Func<CancellationToken, Task> run)
+    public static int Run(Func<CancellationToken, Action, Task> run)
     {
         _run = run;
         ServiceTableEntry[] table =
@@ -208,28 +217,28 @@ internal static class WindowsServiceHost
 
     private static void ServiceMain(uint argumentCount, nint arguments)
     {
-        _statusHandle = RegisterServiceCtrlHandlerEx(ServiceName, ControlHandlerDelegate, 0);
-        if (_statusHandle == 0)
+        nint handle = RegisterServiceCtrlHandlerEx(ServiceName, ControlHandlerDelegate, 0);
+        if (handle == 0)
         {
             return;
         }
 
-        _status = new ServiceStatus
+        lock (StatusGate)
         {
-            ServiceType = ServiceWin32OwnProcess,
-            CurrentState = ServiceStartPending,
-            WaitHint = 5_000
-        };
-        SetServiceStatus(_statusHandle, ref _status);
-        _status.CurrentState = ServiceRunning;
-        _status.ControlsAccepted = ServiceAcceptStop | ServiceAcceptShutdown;
-        _status.WaitHint = 0;
-        SetServiceStatus(_statusHandle, ref _status);
+            _statusHandle = handle;
+            _status = new ServiceStatus
+            {
+                ServiceType = ServiceWin32OwnProcess,
+                CurrentState = ServiceStartPending,
+                WaitHint = 5_000
+            };
+            SetServiceStatus(_statusHandle, ref _status);
+        }
 
         uint exitCode = 0;
         try
         {
-            _run!(Shutdown.Token).GetAwaiter().GetResult();
+            _run!(Shutdown.Token, ReportRunning).GetAwaiter().GetResult();
         }
         catch (Exception)
         {
@@ -237,9 +246,29 @@ internal static class WindowsServiceHost
         }
         finally
         {
-            _status.CurrentState = ServiceStopped;
-            _status.ControlsAccepted = 0;
-            _status.Win32ExitCode = exitCode;
+            lock (StatusGate)
+            {
+                _status.CurrentState = ServiceStopped;
+                _status.ControlsAccepted = 0;
+                _status.Win32ExitCode = exitCode;
+                _status.WaitHint = 0;
+                SetServiceStatus(_statusHandle, ref _status);
+            }
+        }
+    }
+
+    private static void ReportRunning()
+    {
+        lock (StatusGate)
+        {
+            if (_statusHandle == 0 || Shutdown.IsCancellationRequested || _status.CurrentState != ServiceStartPending)
+            {
+                return;
+            }
+
+            _status.CurrentState = ServiceRunning;
+            _status.ControlsAccepted = ServiceAcceptStop | ServiceAcceptShutdown;
+            _status.WaitHint = 0;
             SetServiceStatus(_statusHandle, ref _status);
         }
     }
@@ -252,10 +281,19 @@ internal static class WindowsServiceHost
     {
         if (control is ServiceControlStop or ServiceControlShutdown)
         {
-            _status.CurrentState = ServiceStopPending;
-            _status.ControlsAccepted = 0;
-            _status.WaitHint = 5_000;
-            SetServiceStatus(_statusHandle, ref _status);
+            lock (StatusGate)
+            {
+                if (_statusHandle == 0 || _status.CurrentState == ServiceStopped)
+                {
+                    return 0;
+                }
+
+                _status.CurrentState = ServiceStopPending;
+                _status.ControlsAccepted = 0;
+                _status.WaitHint = 5_000;
+                SetServiceStatus(_statusHandle, ref _status);
+            }
+
             Shutdown.Cancel();
         }
 

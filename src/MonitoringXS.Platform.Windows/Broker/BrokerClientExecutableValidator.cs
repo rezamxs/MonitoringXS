@@ -113,7 +113,23 @@ internal static class BrokerClientExecutableValidator
         string brokerPath = Path.Combine(AppContext.BaseDirectory, BrokerExecutable);
         return VerifyAuthenticodeTrust(applicationPath)
             && VerifyAuthenticodeTrust(brokerPath)
-            && string.Equals(ReadPublisher(applicationPath), ReadPublisher(brokerPath), StringComparison.Ordinal);
+            && string.Equals(ReadCertificateThumbprint(applicationPath), ReadCertificateThumbprint(brokerPath), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string? ReadCertificateThumbprint(string path)
+    {
+        try
+        {
+#pragma warning disable SYSLIB0057
+            using X509Certificate certificate = X509Certificate.CreateFromSignedFile(path);
+#pragma warning restore SYSLIB0057
+            using X509Certificate2 certificate2 = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
+            return certificate2.Thumbprint;
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
     }
 
     internal static string? ReadPublisher(string path)
@@ -134,16 +150,43 @@ internal static class BrokerClientExecutableValidator
 
     private static bool VerifyAuthenticodeTrust(string path)
     {
+        const uint revokeNone = 0;
+        const uint revokeWholeChain = 1;
+        const int certRevoked = unchecked((int)0x800B010C);
+        const int certRevocationFailure = unchecked((int)0x800B010E);
+        const int revocationOffline = unchecked((int)0x80092013);
+        const int noRevocationCheck = unchecked((int)0x80092012);
+
         WinTrustFileInfo fileInfo = new(path);
         nint fileInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
         try
         {
             Marshal.StructureToPtr(fileInfo, fileInfoPointer, fDeleteOld: false);
-            WinTrustData data = new(fileInfoPointer);
-            return WinVerifyTrust(0, WinTrustActionGenericVerifyV2, ref data) == 0;
+            // Enforce revocation checks against the local cache (zero outbound network).
+            // Reject revoked certificates; allow offline fallback only when no cached CRL exists.
+            WinTrustData data = new(fileInfoPointer, revokeWholeChain);
+            int status = WinVerifyTrust(0, WinTrustActionGenericVerifyV2, ref data);
+            if (status == 0)
+            {
+                return true;
+            }
+
+            if (status is certRevoked or certRevocationFailure)
+            {
+                return false;
+            }
+
+            if (status is revocationOffline or noRevocationCheck)
+            {
+                WinTrustData fallback = new(fileInfoPointer, revokeNone);
+                return WinVerifyTrust(0, WinTrustActionGenericVerifyV2, ref fallback) == 0;
+            }
+
+            return false;
         }
         finally
         {
+            Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPointer);
             Marshal.FreeHGlobal(fileInfoPointer);
         }
     }
@@ -181,13 +224,13 @@ internal static class BrokerClientExecutableValidator
         private readonly uint _providerFlags;
         private readonly uint _uiContext;
 
-        public WinTrustData(nint fileInfo)
+        public WinTrustData(nint fileInfo, uint revocationChecks)
         {
             _size = (uint)Marshal.SizeOf<WinTrustData>();
             _policyCallbackData = 0;
             _sipClientData = 0;
             _uiChoice = 2; // WTD_UI_NONE
-            _revocationChecks = 0;
+            _revocationChecks = revocationChecks;
             _unionChoice = 1; // WTD_CHOICE_FILE
             _fileInfo = fileInfo;
             _stateAction = 0;

@@ -497,6 +497,9 @@ public sealed class SqliteMetricHistoryStoreTests
             MetricAvailability.Unavailable => MetricValue<double>.Unavailable(
                 MetricAvailability.Unavailable,
                 "test"),
+            MetricAvailability.Error => MetricValue<double>.Unavailable(
+                MetricAvailability.Error,
+                "test"),
             _ => throw new ArgumentOutOfRangeException(nameof(availability))
         };
         ApplicationMetricSnapshot snapshot = new(
@@ -547,6 +550,63 @@ public sealed class SqliteMetricHistoryStoreTests
                 })
         };
         return snapshot;
+    }
+
+    [Fact]
+    public async Task NewDatabaseEnablesIncrementalAutoVacuumAndDownsamplingPreservesMixedAvailability()
+    {
+        using TestDatabase database = new();
+        // Align to a 5-minute UTC boundary so both samples always fall in the same bucket.
+        long bucketTicks = TimeSpan.FromMinutes(5).Ticks;
+        DateTimeOffset twoHoursAgo = DateTimeOffset.UtcNow.AddHours(-2);
+        DateTimeOffset bucketStart = new(
+            twoHoursAgo.UtcTicks - (twoHoursAgo.UtcTicks % bucketTicks),
+            TimeSpan.Zero);
+        await using (SqliteMetricHistoryStore store = new(new(database.Path)
+        {
+            CleanupInterval = TimeSpan.FromMilliseconds(1),
+            RawSampleRetention = TimeSpan.FromHours(1),
+            Retention = TimeSpan.FromHours(24)
+        }))
+        {
+            await store.EnqueueAsync(
+                [
+                    Snapshot(bucketStart, 20, MetricAvailability.Available),
+                    Snapshot(bucketStart.AddSeconds(10), 0, MetricAvailability.Error)
+                ],
+                TestCancellation);
+            await store.FlushAsync(TestCancellation);
+
+            DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+            while (store.Diagnostics.CleanupRuns == 0 && DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(25, TestCancellation);
+            }
+
+            Assert.True(store.Diagnostics.CleanupRuns > 0, "Expected retention cleanup to run.");
+        }
+
+        await using SqliteConnection connection = new($"Data Source={database.Path}");
+        await connection.OpenAsync(TestCancellation);
+        await using (SqliteCommand autoVacuum = connection.CreateCommand())
+        {
+            autoVacuum.CommandText = "PRAGMA auto_vacuum;";
+            Assert.Equal(2L, (long)(await autoVacuum.ExecuteScalarAsync(TestCancellation))!);
+        }
+
+        await using (SqliteCommand sample = connection.CreateCommand())
+        {
+            sample.CommandText = """
+                SELECT cpu_value, cpu_availability
+                FROM metric_samples
+                WHERE sample_kind = 1
+                LIMIT 1;
+                """;
+            await using SqliteDataReader reader = await sample.ExecuteReaderAsync(TestCancellation);
+            Assert.True(await reader.ReadAsync(TestCancellation));
+            Assert.Equal(20d, reader.GetDouble(0));
+            Assert.Equal((int)MetricAvailability.Partial, reader.GetInt32(1));
+        }
     }
 
     private sealed class TestDatabase : IDisposable

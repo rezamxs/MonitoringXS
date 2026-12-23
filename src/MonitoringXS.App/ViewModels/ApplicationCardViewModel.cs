@@ -382,7 +382,7 @@ public sealed partial class ApplicationCardViewModel : ObservableObject, IApplic
         try
         {
 
-            InMemoryRandomAccessStream stream = new();
+            using InMemoryRandomAccessStream stream = new();
             using (DataWriter writer = new(stream.GetOutputStreamAt(0)))
             {
                 writer.WriteBytes(iconData.Content.ToArray());

@@ -53,7 +53,7 @@
                     <TextBlock x:Name="VersionText"
                         FlowDirection="LeftToRight"
                         Style="{StaticResource CardSupportingTextStyle}"
-                        Text="1.0.1" />
+                        Text="1.0.2" />
                     <TextBlock x:Name="DescriptionText"
                         MaxWidth="760"
                         HorizontalAlignment="Stretch"

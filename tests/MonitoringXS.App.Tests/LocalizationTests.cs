@@ -149,7 +149,7 @@ public sealed class LocalizationTests
 
         Assert.Contains("VerticalScrollBarVisibility=\"Auto\"", settings, StringComparison.Ordinal);
         Assert.Contains("TextWrapping=\"Wrap\"", settings, StringComparison.Ordinal);
-        Assert.Contains("MinItemWidth=\"400\"", history, StringComparison.Ordinal);
+        Assert.Contains("MinItemWidth=\"320\"", history, StringComparison.Ordinal);
         Assert.DoesNotContain("Width=\"100\"", settings, StringComparison.Ordinal);
     }
 

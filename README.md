@@ -7,84 +7,71 @@
 [![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?include_prereleases&sort=semver)](https://github.com/rezamxs/MonitoringXS/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> See which **applications** — not which of their dozens of helper processes — are using your CPU, memory, disk, network, and GPU on Windows.
+See which **applications** — not which dozens of helper processes — are using your CPU, memory, disk, network, and GPU on Windows.
 
-Monitoring XS is a native Windows desktop monitor organized around **logical applications**, not raw process lists. Related processes (for example multiple Chrome or Visual Studio Code helpers) are grouped so you see combined CPU, memory, disk, network, and GPU use for the application the user actually launched.
+Monitoring XS is a native Windows desktop monitor built with `.NET 10` and `WinUI 3`. It groups related processes (for example, Chrome or Visual Studio Code helpers) into logical applications so you can inspect combined usage honestly: **unavailable metrics are never displayed as zero.**
 
-The project is under active development. Core monitoring, History, Process Intelligence, Diagnostics, installer packaging, and English/Persian UI are implemented. Remaining work includes placeholder pages, broader GPU hardware validation, and release signing.
-
-## Features
-
-Working in the current codebase:
-
-- Win32 and MSIX application discovery with portable/unregistered apps kept separate
-- Logical-application grouping with evidence, confidence, and Beginner/Advanced views
-- CPU, working set, and process I/O from Windows process counters
-- Physical disk and network attribution via kernel ETW (requires the Privileged Broker)
-- GPU engine utilization and process-attributed dedicated/shared GPU memory via Windows performance counters
-- Single capture runtime (`MonitoringRuntime` / snapshot hub): UI consumers do not start their own collectors
-- SQLite History with 24-hour retention, application/process sessions, and PID + start-time identity
-- History page: 5 minute–24 hour ranges, gap-aware charts, hover tooltips, loading/empty/error states
-- Process Intelligence: details, search, publisher, file version, architecture, parent, threads, handles, copy details
-- Process actions with PID + start-time revalidation: End Task, End Process Tree, Open File Location
-- Diagnostics center over the existing snapshot/broker/history surfaces (no second monitoring loop)
-- Metric availability is explicit: **unavailable is never shown as zero**
-- English and Persian (RTL) localization
-- MSI installer with install, repair, upgrade, and uninstall ([details](docs/INSTALLER.md))
-
-Not finished:
-
-- Dashboard and Portable Apps pages are not yet implemented and are not shown in navigation
-- Stopped-application presentation and additional actions (graceful close, restart, uninstall)
-- Broader GPU driver/hardware, remote, and virtual-adapter validation
-- High Contrast, 150–200% scaling, Snap Layout, and broader screen-reader validation
-- Release signing and public release qualification
-
-## How it works
-
-Windows often creates several processes per application. Monitoring XS classifies each process using executable metadata, package identity, and parent relationships, then aggregates metrics at the application level.
-
-Live capture runs through one runtime pipeline and publishes immutable snapshots. History is written asynchronously to a local SQLite database. The History UI queries `IMetricHistoryStore`; it does not open SQLite itself.
-
-Physical disk and network monitoring use a restricted LocalSystem service (`PrivilegedEtwBroker`) because kernel ETW requires elevated access. The main app runs unelevated (`asInvoker`). If the broker is missing or stopped, those metrics show as unavailable while CPU, memory, process I/O, and GPU continue. See [security](docs/SECURITY.md) and [ADR 0004](docs/adr/0004-privileged-etw-broker-service.md).
-
-GPU values come from Windows `GPU Engine` and `GPU Process Memory` counters on WDDM-capable drivers. Missing counter objects, protected processes, and software-rendered workloads stay unavailable or partial. That is not a claim of universal GPU coverage.
+---
 
 ## Download and install
 
-The current build is **v1.0.1**, a beta **pre-release**: [MonitoringXS-1.0.1-x64.msi](https://github.com/rezamxs/MonitoringXS/releases/tag/v1.0.1) (all builds: [Releases](https://github.com/rezamxs/MonitoringXS/releases)).
+Latest beta pre-release: **[v1.0.2 — MonitoringXS-1.0.2-x64.msi](https://github.com/rezamxs/MonitoringXS/releases/tag/v1.0.2)** ([all releases](https://github.com/rezamxs/MonitoringXS/releases)).
 
-1. Download `MonitoringXS-1.0.1-x64.msi` and run it. Setup asks for administrator approval once (UAC), because it installs per-machine.
-2. The MSI is **not code-signed yet**, so Windows SmartScreen will likely show *"Windows protected your PC"*. Click **More info** → **Run anyway**. Only do this for a file you downloaded from this repository's Releases page.
-3. Launch **Monitoring XS** from the Start Menu (a Desktop shortcut is optional during setup).
+1. Download `MonitoringXS-1.0.2-x64.msi` and run it. Setup requests administrator approval (UAC) once for per-machine installation.
+2. The installer is **not code-signed yet**, so Windows SmartScreen may show *"Windows protected your PC"*. Select **More info → Run anyway** only if you downloaded it from this repository's Releases page.
+3. Launch **Monitoring XS** from the Start Menu (a Desktop shortcut is optional).
 
-The installer is self-contained (no separate .NET or Windows App SDK runtime needed). It installs the app and the Privileged Broker service under `%ProgramFiles%\Monitoring XS`, so disk and network metrics are available once you allow them (see [Privileged metrics permission](#privileged-metrics-permission)). The app itself always runs unelevated.
+The MSI is self-contained (no separate .NET or Windows App SDK runtime required) and supports install, repair, major upgrade, silent install (`/qn`), and uninstall ([details](docs/INSTALLER.md)). User settings and History in `%LOCALAPPDATA%\MonitoringXS` are preserved across uninstall; remove that folder manually for a full cleanup.
 
-Uninstall from **Settings → Apps**. Your settings and History database in `%LOCALAPPDATA%\MonitoringXS` are intentionally kept; delete that folder yourself for a full removal. Details: [installer documentation](docs/INSTALLER.md).
+### System requirements
 
-## Privileged metrics permission
+| Mode | Requirements |
+| --- | --- |
+| **Run** | Windows 10 1809 (build 17763) or later, or Windows 11 — x64 (ARM64 targeted, not yet packaged) |
+| **Build from source** | `.NET 10 SDK` (`10.0.100` or later feature band, see [`global.json`](global.json)), Visual Studio 2026 with **WinUI application development** workload and current Windows SDK |
 
-Per-app **Physical Disk** and **Network** numbers come from Windows counters that only an administrator-level service can read. So MonitoringXS installs a small **Privileged Metrics Service** next to the app; the app itself always runs as a normal user.
+---
 
-This build isn't code-signed yet, so Windows can't verify who published it, and the service won't trust the app on its own. The first time you open MonitoringXS, it asks:
+## Features at a glance
 
-- **Allow** shows a Windows administrator prompt (UAC) and saves one admin-only setting: `HKLM\SOFTWARE\MonitoringXS\PrivilegedMetrics`, value `AllowUnsignedClient = 1`.
-- **Not now** skips it. CPU, memory, process I/O, GPU and History keep working; only Disk and Network show as unavailable.
+| Area | Implemented in `main` |
+| --- | --- |
+| **Application discovery** | Win32 and MSIX discovery, portable/unregistered apps kept separate, logical-application grouping with evidence, confidence, and Beginner/Advanced views |
+| **Core metrics** | Per-application CPU, working set, and Process I/O from Windows process counters |
+| **Disk & Network** | Physical disk and TCP/UDP network attribution via kernel ETW through the optional `LocalSystem` `PrivilegedEtwBroker` service |
+| **GPU** | Engine utilization and dedicated/shared GPU memory via Windows WDDM performance counters (`GPU Engine`, `GPU Process Memory`) |
+| **History** | Local SQLite store (`WAL` + incremental auto-vacuum) with 24-hour retention, 5-minute downsampling, PID + start-time sessions, 5 m–24 h ranges, gap-aware charts, and hover tooltips — closed apps remain inspectable within retention |
+| **Process Intelligence** | Search, publisher, file version, architecture, parent, threads/handles, safe copy details, and End Task / End Process Tree / Open File Location with PID + start-time revalidation |
+| **Diagnostics** | Unified health center over the existing snapshot/broker/history surfaces (no second polling loop) |
+| **Localization & UI** | English and Persian (`fa-IR`, full RTL), System/Light/Dark themes, adaptive layouts, and explicit availability states |
+| **Efficiency & Packaging** | Single capture runtime (`MonitoringRuntime` / snapshot hub), throttled sampling when minimized, non-concurrent GC, trimmed broker service, and x64 MSI installer |
 
-The service only reads disk and network counters on your PC. Nothing is sent anywhere. You can turn it off anytime in **Settings → Privileged metrics**, and uninstalling MonitoringXS removes the service and the setting.
+### Not finished yet
 
-## Requirements
+- Dashboard and Portable Apps pages are deferred and hidden from navigation.
+- Stopped-application actions (graceful close, restart, uninstall).
+- Broader validation across GPU drivers/vendors, remote sessions, virtual adapters, High Contrast, 150–200% scaling, Snap Layouts, and screen readers.
+- Authenticode release signing and multi-session/RDP dynamic broker session routing.
 
-To run:
+---
 
-- Windows 10 version 1809 (build 17763) or later, or Windows 11
-- x64 (ARM64 is an architectural target, not yet tested or packaged)
+## How it works
 
-To build from source, additionally:
+1. **Single capture runtime:** `MonitoringRuntime` collects immutable snapshots and pushes them to `MonitoringSnapshotHub`; UI views subscribe without starting duplicate collectors.
+2. **Unelevated app + restricted broker:** The main app always runs unelevated (`asInvoker`). Physical Disk and Network require kernel ETW, which runs inside `MonitoringXS.PrivilegedEtwBroker` (`LocalSystem`) over a per-user, per-session named pipe protected by explicit ACLs, executable path/ACL checks, and strict v1 JSON framing. See [docs/SECURITY.md](docs/SECURITY.md) and [ADR 0004](docs/adr/0004-privileged-etw-broker-service.md).
+3. **Local-only History:** Samples are written asynchronously to `%LOCALAPPDATA%\MonitoringXS\history.db`. The UI reads through `IMetricHistoryStore` and never opens SQLite directly.
 
-- .NET 10 SDK (`10.0.100` or a later feature band, see [`global.json`](global.json))
-- Visual Studio 2026 with the **WinUI application development** workload and a current Windows SDK
-- Windows Developer Mode, if Visual Studio prompts for it during local deployment
+### Privileged metrics permission (unsigned beta builds)
+
+Signed broker builds authenticate the app by trusted certificate. Because beta builds are not code-signed yet, the service refuses the unsigned app until an administrator explicitly opts in:
+
+- On first launch, **Allow** triggers a single UAC prompt and writes `HKLM\SOFTWARE\MonitoringXS\PrivilegedMetrics`, `AllowUnsignedClient = 1` (admin-only protected DACL).
+- **Not now** keeps CPU, memory, Process I/O, GPU, and History running normally; only Disk and Network stay unavailable.
+- Toggle or revoke access anytime in **Settings → Privileged metrics**. Uninstall and major upgrades remove the setting automatically.
+
+Nothing leaves your PC. There is no telemetry or outbound network traffic.
+
+---
 
 ## Build from source
 
@@ -92,81 +79,79 @@ To build from source, additionally:
 git clone https://github.com/rezamxs/MonitoringXS.git
 cd MonitoringXS
 dotnet restore MonitoringXS.sln
-# The integration tests build this helper outside the solution, so restore it explicitly (CI does the same):
+# Integration tests build this helper outside the solution, matching CI:
 dotnet restore tests/MonitoringXS.ProcessActionTestHelper/MonitoringXS.ProcessActionTestHelper.csproj
 dotnet build MonitoringXS.sln -c Release --no-restore
 dotnet test MonitoringXS.sln -c Release --no-build
 ```
 
-Run from Visual Studio (x64) or:
+Run locally (x64):
 
 ```powershell
 dotnet run --project src/MonitoringXS.App/MonitoringXS.App.csproj -c Debug -p:Platform=x64
 ```
 
-CI runs the full Release build and test suite on every push and pull request.
+### Managing the broker from source
 
-When running from source (not from the MSI), install the Privileged Broker for disk and network metrics from an elevated PowerShell:
+Install (elevated PowerShell):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\privileged-broker\Manage-PrivilegedBroker.ps1" -Mode Install
 ```
 
-Status (unelevated):
+Check status (unelevated) or remove (elevated):
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\privileged-broker\Manage-PrivilegedBroker.ps1" -Mode Status
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\privileged-broker\Manage-PrivilegedBroker.ps1" -Mode Remove
 ```
 
-Remove it with `-Mode Remove`. To build the MSI locally, run `scripts\installer\Build-Installer.ps1` (output goes to `.artifacts\validation\installer-packaging\package`).
+Build the MSI locally (output: `.artifacts\validation\installer-packaging\package`):
 
-See [development setup](docs/DEVELOPMENT.md) and [installer documentation](docs/INSTALLER.md).
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\installer\Build-Installer.ps1" -Configuration Release
+```
+
+---
 
 ## Project structure
 
-- `MonitoringXS.Core` — immutable models and interfaces
-- `MonitoringXS.Application` — runtime, snapshot hub, and use cases
-- `MonitoringXS.Platform.Windows` — discovery, metadata, ETW/PDH, process actions
-- `MonitoringXS.Collectors` — metric sampling and aggregation
-- `MonitoringXS.Storage` — SQLite history and JSON settings
-- `MonitoringXS.DesignSystem` — Precision Glass visual tokens
-- `MonitoringXS.App` — WinUI views and view models
-- `MonitoringXS.ElevatedHelper` — on-demand privileged operations
-- `MonitoringXS.PrivilegedBroker` — optional ETW broker service
+| Project | Role |
+| --- | --- |
+| `src/MonitoringXS.Core` | Immutable domain models and abstractions |
+| `src/MonitoringXS.Application` | Capture runtime, snapshot hub, and use cases |
+| `src/MonitoringXS.Platform.Windows` | Discovery, metadata, ETW/PDH readers, broker IPC, and process actions |
+| `src/MonitoringXS.Collectors` | Metric sampling, rate calculation, and application aggregation |
+| `src/MonitoringXS.Storage` | SQLite history store and JSON settings/override stores |
+| `src/MonitoringXS.DesignSystem` | Precision Glass design tokens |
+| `src/MonitoringXS.App` | WinUI 3 views, view models, and English/Persian resources |
+| `src/MonitoringXS.PrivilegedBroker` | Optional `LocalSystem` kernel ETW broker service |
+| `src/MonitoringXS.ElevatedHelper` | Deliberate stub reserved for future allowlisted elevated operations |
 
-Architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Architecture boundaries are enforced by `MonitoringXS.ArchitectureTests` (`ArchUnitNET`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Current status
-
-Beta. `main` is the current product line; the first installer, [v1.0.0](https://github.com/rezamxs/MonitoringXS/releases/tag/v1.0.0), is published as an unsigned pre-release. Tags matching `v*` build the MSI and publish a pre-release automatically ([release workflow](.github/workflows/release.yml)).
-
-Some data is unavailable for protected or higher-integrity processes. The app reports that honestly instead of requesting permanent elevation.
+---
 
 ## Documentation
 
-- [Product specification](docs/PRODUCT_SPEC.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Metric semantics](docs/METRICS.md)
-- [Application attribution](docs/APPLICATION_ATTRIBUTION.md)
-- [Security](docs/SECURITY.md) and [privacy](docs/PRIVACY.md)
-- [Performance](docs/PERFORMANCE.md)
-- [Design system](docs/DESIGN_SYSTEM.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.md)
-- [Engineering style](docs/ENGINEERING_STYLE.md)
-- [Windows installer](docs/INSTALLER.md)
-- [Changelog](CHANGELOG.md)
-- [Archived development notes](docs/archive/README.md)
+- [Product specification](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Metric semantics](docs/METRICS.md)
+- [Application attribution](docs/APPLICATION_ATTRIBUTION.md) · [Performance](docs/PERFORMANCE.md) · [Design system](docs/DESIGN_SYSTEM.md)
+- [Security](docs/SECURITY.md) · [Privacy](docs/PRIVACY.md) · [Windows installer](docs/INSTALLER.md)
+- [Development setup](docs/DEVELOPMENT.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Engineering style](docs/ENGINEERING_STYLE.md)
+- [Changelog](CHANGELOG.md) · [Archived notes](docs/archive/README.md)
 
-## Feedback and bug reports
+## Status and releases
 
-- **Bugs** — [Bug Report](https://github.com/rezamxs/MonitoringXS/issues/new?template=bug_report.yml)
-- **Feature ideas** — [Feature Request](https://github.com/rezamxs/MonitoringXS/issues/new?template=feature_request.yml)
-- **Security vulnerabilities** — [SECURITY.md](SECURITY.md). Do not disclose security issues in public issues.
+Public beta (`main`). Pushing a `v*` tag automatically verifies version alignment with `installer/InstallerVersion.props`, builds the x64 MSI, and publishes a GitHub pre-release via [release.yml](.github/workflows/release.yml).
 
-## Contributing
+## Contributing & feedback
 
-Issues and focused pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) before submitting.
+- **Bugs:** [Bug Report](https://github.com/rezamxs/MonitoringXS/issues/new?template=bug_report.yml)
+- **Feature ideas:** [Feature Request](https://github.com/rezamxs/MonitoringXS/issues/new?template=feature_request.yml)
+- **Security vulnerabilities:** follow [SECURITY.md](SECURITY.md) — never disclose security issues in public issues.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request.
 
 ## License
 
-Released under the [MIT License](LICENSE). Created and maintained by [rezamxs](https://github.com/rezamxs).
+[MIT License](LICENSE) — created and maintained by [rezamxs](https://github.com/rezamxs).

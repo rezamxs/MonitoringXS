@@ -106,21 +106,13 @@ public sealed partial class HistoryPageViewModel : ObservableObject, IDisposable
                 async () => await _store.ListApplicationsAsync(cancellationToken),
                 cancellationToken);
             Applications.Clear();
-            // Selector shows only DisplayName + UpdatedUtc, so distinct logical
-            // ids with the same display name (dev builds, version folders) look
-            // like indistinguishable duplicates. Keep only the latest per name.
-            // Older rows stay in the database; they are not deleted.
-            // History is for apps that are running now, not a graveyard
-            // of every app that ran in the last 24 hours. An app that is
-            // running is sampled every second, so its UpdatedUtc is always
-            // within minutes of now; an app closed longer ago is hidden,
-            // not deleted. If it runs again, its full history reappears,
-            // because the query uses the same stable logical id.
-            DateTimeOffset recentCutoff = _utcNow() - TimeSpan.FromMinutes(5);
+            // Show every retained application in History (newest first) so users can
+            // inspect apps closed earlier within the retention window, and distinguish
+            // entries by LogicalApplicationId rather than collapsing distinct apps
+            // that happen to share the same display name.
             foreach (MetricHistoryApplication application in result.Applications
-                .Where(item => item.UpdatedUtc >= recentCutoff)
                 .OrderByDescending(item => item.UpdatedUtc)
-                .DistinctBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase))
+                .DistinctBy(item => item.LogicalApplicationId, StringComparer.Ordinal))
             {
                 Applications.Add(application);
             }
@@ -208,7 +200,9 @@ public sealed partial class HistoryPageViewModel : ObservableObject, IDisposable
         {
             HistoryPageState.Loading => _localization.Get(LocalizationKeys.HistoryLoading),
             HistoryPageState.DatabaseUnavailable => _localization.Get(LocalizationKeys.HistoryDatabaseUnavailable),
-            HistoryPageState.Empty => _localization.Get(LocalizationKeys.HistoryNoRange),
+            HistoryPageState.Empty => Applications.Count == 0
+                ? _localization.Get(LocalizationKeys.HistoryNoSaved)
+                : _localization.Get(LocalizationKeys.HistoryNoRange),
             HistoryPageState.Cancelled => _localization.Get(LocalizationKeys.HistoryCancelled),
             HistoryPageState.QueryError => _localization.Get(LocalizationKeys.HistoryQueryFailed),
             HistoryPageState.ApplicationNotFound => _localization.Get(LocalizationKeys.HistoryApplicationNotFound),

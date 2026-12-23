@@ -51,9 +51,10 @@ public sealed class PrivilegedEtwBrokerServer : IDisposable, IAsyncDisposable
             ?? new SecurityIdentifier(WellKnownSidType.LocalServiceSid, domainSid: null);
     }
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task RunAsync(CancellationToken cancellationToken, Action? onReady = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        bool readyReported = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             NamedPipeServerStream? pipe = null;
@@ -62,6 +63,12 @@ public sealed class PrivilegedEtwBrokerServer : IDisposable, IAsyncDisposable
                 Diagnostic($"pipe-create-start name={_endpoint.PipeName}");
                 pipe = CreatePipe();
                 Diagnostic($"pipe-created name={_endpoint.PipeName}");
+                if (!readyReported)
+                {
+                    readyReported = true;
+                    onReady?.Invoke();
+                }
+
                 Diagnostic($"listening name={_endpoint.PipeName}");
                 await pipe!.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
                 await ProcessClientAsync(pipe, cancellationToken).ConfigureAwait(false);

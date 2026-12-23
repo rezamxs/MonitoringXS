@@ -722,8 +722,8 @@ internal sealed class WindowsProcessActionNative : IProcessActionNative
             UseShellExecute = false
         };
         // The environment is inherited wholesale from this process, so strip any
-        // command-like variable (for example COMSPEC or a test-host
-        // FEEDBACK_COMMAND key) before the child explorer inherits it.
+        // "*command*" variable (for example a test-host FEEDBACK_COMMAND key)
+        // before the child explorer inherits it.
         foreach (string key in start.Environment.Keys.ToArray())
         {
             if (key.Contains("command", StringComparison.OrdinalIgnoreCase))

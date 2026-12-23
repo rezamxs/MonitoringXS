@@ -18,6 +18,7 @@ public sealed class PhysicalDiskMetricCollector : IPhysicalDiskMetricCollector
     private long _lastEventRateTimestamp;
     private bool _hasEventRateBaseline;
     private bool _sessionTotalsAreLowerBounds;
+    private bool _hadUnavailableInterval;
 
     public PhysicalDiskMetricCollector(IPhysicalDiskEventSource eventSource, TimeProvider? timeProvider = null)
     {
@@ -69,7 +70,7 @@ public sealed class PhysicalDiskMetricCollector : IPhysicalDiskMetricCollector
         if (batch.Availability is not (MetricAvailability.Available or MetricAvailability.Partial))
         {
             _states.Clear();
-            _sessionTotalsAreLowerBounds = false;
+            _hadUnavailableInterval = true;
             _hasEventRateBaseline = false;
             _lastEtwEventsLost = Math.Max(0, batch.EtwEventsLost);
             _lastQueueEventsDropped = Math.Max(0, batch.QueueEventsDropped);
@@ -112,10 +113,13 @@ public sealed class PhysicalDiskMetricCollector : IPhysicalDiskMetricCollector
             UnattributedEvents = SaturatingAdd(batch.UnattributedEvents, _unmatchedProcessEvents),
             ProcessingLatencyMilliseconds = ProcessingLatencyMilliseconds(processingStarted)
         };
+        bool recoveredAfterUnavailable = _hadUnavailableInterval;
         bool intervalIncomplete = batch.Availability == MetricAvailability.Partial
             || batch.EtwEventsLost > _lastEtwEventsLost
-            || batch.QueueEventsDropped > _lastQueueEventsDropped;
+            || batch.QueueEventsDropped > _lastQueueEventsDropped
+            || recoveredAfterUnavailable;
         _sessionTotalsAreLowerBounds |= intervalIncomplete;
+        _hadUnavailableInterval = false;
         _lastEtwEventsLost = Math.Max(_lastEtwEventsLost, batch.EtwEventsLost);
         _lastQueueEventsDropped = Math.Max(_lastQueueEventsDropped, batch.QueueEventsDropped);
         diagnostics = diagnostics with

@@ -206,9 +206,13 @@ public sealed record MetricSparklineLayout(
         double peak = realSampleCount == 0 ? 0 : realValues.Max();
         string summary = realSampleCount < 2
             ? "History needs two real samples; unavailable samples are gaps."
-            : string.Create(
-                CultureInfo.InvariantCulture,
-                $"Last {realSampleCount} real samples · peak {peak:0.0}%.");
+            : scale == MetricSparklineScale.Percent
+                ? string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Last {realSampleCount} real samples · peak {peak:0.0}%.")
+                : string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Last {realSampleCount} real samples · peak {MetricAxisFormatter.Bytes(peak)}.");
 
         DateTimeOffset fallbackStart = ordered.FirstOrDefault()?.Timestamp.ToUniversalTime()
             ?? DateTimeOffset.UtcNow;

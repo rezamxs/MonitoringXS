@@ -30,7 +30,7 @@ internal sealed class SelfProcessSampler
     /// <summary>CPU percent since the previous sample, or -1 when no delta is known yet.</summary>
     public double Sample()
     {
-        Process process = Process.GetCurrentProcess();
+        using Process process = Process.GetCurrentProcess();
         long totalProcessorTicks = process.TotalProcessorTime.Ticks;
         long elapsedTicks = Stopwatch.GetTimestamp();
         WorkingSetBytes = process.WorkingSet64;
@@ -49,7 +49,8 @@ internal sealed class SelfProcessSampler
             _previousElapsedTicks = elapsedTicks;
             double elapsedSeconds = elapsedDelta / Stopwatch.Frequency;
             double processorSeconds = processorDelta / TimeSpan.TicksPerSecond;
-            return processorSeconds / elapsedSeconds * 100.0;
+            double normalized = processorSeconds / (elapsedSeconds * Environment.ProcessorCount) * 100.0;
+            return Math.Clamp(normalized, 0.0, 100.0);
         }
     }
 }
@@ -105,7 +106,10 @@ public sealed partial class DiagnosticsPageViewModel : ObservableObject, IDispos
         _localization = localization;
         _metricExplanations = metricExplanations;
         _runtime = runtime;
-        _appStartedAt = Process.GetCurrentProcess().StartTime.ToUniversalTime();
+        using (Process current = Process.GetCurrentProcess())
+        {
+            _appStartedAt = current.StartTime.ToUniversalTime();
+        }
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         CopySafeSummaryCommand = new AsyncRelayCommand(CopySafeSummaryAsync);
         _localization.LanguageChanged += Localization_LanguageChanged;

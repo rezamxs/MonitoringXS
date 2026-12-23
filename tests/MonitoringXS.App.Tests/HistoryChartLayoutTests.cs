@@ -18,6 +18,8 @@ public sealed class HistoryChartLayoutTests
 
         Assert.True(layout.DomainMinimum < 1024);
         Assert.True(layout.DomainMaximum > 1024);
+        Assert.DoesNotContain("%", layout.Summary, StringComparison.Ordinal);
+        Assert.Contains("KB", layout.Summary, StringComparison.Ordinal);
         double midpoint = (layout.PlotTop + layout.PlotBottom) / 2;
         Assert.All(layout.Segments.Single(), point => Assert.Equal(midpoint, point.Y, 6));
     }
@@ -287,7 +289,7 @@ public sealed class HistoryChartLayoutTests
         Assert.Contains("MinWidth=\"220\"", xaml, StringComparison.Ordinal);
         Assert.Contains("MinWidth=\"160\"", xaml, StringComparison.Ordinal);
         Assert.Contains("AdaptiveTrigger MinWindowWidth=\"760\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("MinItemWidth=\"400\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("MinItemWidth=\"320\"", xaml, StringComparison.Ordinal);
         Assert.Contains("MinItemHeight=\"260\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Height=\"184\"", xaml, StringComparison.Ordinal);
         Assert.Contains("VerticalScrollBarVisibility=\"Auto\"", xaml, StringComparison.Ordinal);

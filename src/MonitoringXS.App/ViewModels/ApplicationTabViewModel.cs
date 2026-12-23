@@ -148,7 +148,9 @@ public sealed partial class ApplicationTabViewModel : ObservableObject, IDisposa
         Title = snapshot.Application.DisplayName;
         CpuText = snapshot.CpuPercent.IsAvailable
             ? $"{PartialPrefix(snapshot.CpuPercent)}{snapshot.CpuPercent.Value!.Value.ToString("0.0", CultureInfo.InvariantCulture)}%"
-            : snapshot.CpuPercent.Availability == MetricAvailability.WarmingUp ? "Warming up" : "Unavailable";
+            : snapshot.CpuPercent.Availability == MetricAvailability.WarmingUp
+                ? _localization.Get(LocalizationKeys.WarmingUp)
+                : _localization.Get(LocalizationKeys.Unavailable);
         CpuStatusText = FormatAvailability(snapshot.CpuPercent);
         MemoryText = FormatMemory(snapshot.WorkingSetBytes);
         MemoryStatusText = FormatAvailability(snapshot.WorkingSetBytes);
@@ -274,7 +276,7 @@ public sealed partial class ApplicationTabViewModel : ObservableObject, IDisposa
         try
         {
 
-            InMemoryRandomAccessStream stream = new();
+            using InMemoryRandomAccessStream stream = new();
             using (DataWriter writer = new(stream.GetOutputStreamAt(0)))
             {
                 writer.WriteBytes(iconData.Content.ToArray());
@@ -413,9 +415,9 @@ public sealed partial class ApplicationTabViewModel : ObservableObject, IDisposa
         }
     }
 
-    private static string FormatMemory(MetricValue<long> metric) => metric.IsAvailable
+    private string FormatMemory(MetricValue<long> metric) => metric.IsAvailable
         ? $"{PartialPrefix(metric)}{(metric.Value!.Value / (1024d * 1024d)).ToString("0", CultureInfo.InvariantCulture)} MB"
-        : "Unavailable";
+        : _localization.Get(LocalizationKeys.Unavailable);
 
     private string FormatPercent(MetricValue<double> metric) => metric.IsAvailable
         ? $"{PartialPrefix(metric)}{metric.Value!.Value.ToString("0.0", CultureInfo.InvariantCulture)}%"

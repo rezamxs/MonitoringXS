@@ -68,7 +68,17 @@
           Before="LaunchConditions"
           Condition="NOT Installed OR REINSTALL OR WIX_UPGRADE_DETECTED" />
     </InstallUISequence>
+    <SetProperty
+        Id="BROKER_LOGON_ARGUMENT"
+        Value=""
+        Before="InstallServices"
+        Sequence="execute"
+        Condition="NOT Installed OR REINSTALL OR WIX_UPGRADE_DETECTED" />
     <InstallExecuteSequence>
+      <Custom
+          Action="CaptureBrokerIdentity"
+          Before="LaunchConditions"
+          Condition="(NOT Installed OR REINSTALL OR WIX_UPGRADE_DETECTED) AND NOT BROKER_USER_SID" />
       <Custom
           Action="ConfigureBrokerServiceSid"
           After="InstallServices"

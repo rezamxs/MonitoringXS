@@ -325,9 +325,6 @@ $script:BrokerIdentityProperties = @(
     "BROKER_USER_SID=$($currentIdentity.User.Value)",
     "BROKER_SESSION_ID=$([Diagnostics.Process]::GetCurrentProcess().SessionId)"
 )
-if ($null -ne $currentLogonSid) {
-    $script:BrokerIdentityProperties += "BROKER_LOGON_ARGUMENT=--logon-sid $($currentLogonSid.Value)"
-}
 $current = (Resolve-Path -LiteralPath $CurrentMsi).Path
 $previous = (Resolve-Path -LiteralPath $PreviousMsi).Path
 if ([string]::IsNullOrWhiteSpace($EvidenceRoot)) {

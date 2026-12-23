@@ -55,11 +55,9 @@ public sealed record BrokerPipeEndpoint
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         string userSid = identity.User?.Value
             ?? throw new UnauthorizedAccessException("The current process user SID is unavailable.");
-        string? logonSid = identity.Groups?
-            .Select(group => group as SecurityIdentifier)
-            .FirstOrDefault(group => group?.IsWellKnown(WellKnownSidType.LogonIdsSid) == true)?
-            .Value;
-        return Create(userSid, Process.GetCurrentProcess().SessionId, logonSid);
+        // Bind to user SID and session ID (not the ephemeral Logon SID, which
+        // changes on every sign-out and reboot).
+        return Create(userSid, Process.GetCurrentProcess().SessionId, logonSid: null);
     }
 
     private static SecurityIdentifier ParseSid(string value, string parameterName)

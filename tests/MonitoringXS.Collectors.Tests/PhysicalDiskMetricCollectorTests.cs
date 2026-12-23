@@ -385,6 +385,7 @@ public sealed class PhysicalDiskMetricCollectorTests
         Assert.Equal(MetricAvailability.AccessDenied, denied.ReadBytesPerSecond.Availability);
         Assert.Equal(MetricAvailability.WarmingUp, recovered.ReadBytesPerSecond.Availability);
         Assert.Equal(0UL, recovered.SessionReadBytes.Value);
+        Assert.True(recovered.Diagnostics.SessionTotalsAreLowerBounds);
     }
 
     [Fact]

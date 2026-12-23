@@ -69,7 +69,7 @@ public sealed class DiagnosticsPresentationTests
         Assert.True(sampler.WorkingSetBytes > 0);
 
         double second = sampler.Sample();
-        Assert.InRange(second, 0, 1000);
+        Assert.InRange(second, 0, 100);
         Assert.True(sampler.WorkingSetBytes > 0);
     }
 

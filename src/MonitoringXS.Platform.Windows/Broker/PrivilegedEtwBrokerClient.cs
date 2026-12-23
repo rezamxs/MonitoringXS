@@ -106,6 +106,33 @@ public sealed class PrivilegedEtwBrokerClient :
         }
     }
 
+    public async ValueTask<(MetricAvailability Availability, string? Detail)> ProbeAsync(
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        try
+        {
+            await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _transport.ProbeAsync(cancellationToken).ConfigureAwait(false);
+                return (MetricAvailability.Available, null);
+            }
+            finally
+            {
+                _requestGate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (IsExpectedBrokerFailure(exception))
+        {
+            return Classify(exception);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -258,6 +285,9 @@ internal interface IPrivilegedEtwBrokerTransport : IDisposable, IAsyncDisposable
     void Reset()
     {
     }
+
+    /// <summary>Performs a lightweight handshake health check without draining any ETW queue.</summary>
+    ValueTask ProbeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 internal sealed class NamedPipeEtwBrokerTransport : IPrivilegedEtwBrokerTransport
@@ -348,6 +378,40 @@ internal sealed class NamedPipeEtwBrokerTransport : IPrivilegedEtwBrokerTranspor
     }
 
     public void Reset() => Disconnect();
+
+    public async ValueTask ProbeAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        // Never disconnect an already-healthy shared pipe or clear _hadFailure:
+        // that would reset server-side connection counters and hide a prior
+        // reconnect interval from the next real metric read.
+        if (_pipe?.IsConnected == true)
+        {
+            return;
+        }
+
+        try
+        {
+            bool previousFailure = _hadFailure;
+            _ = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
+            // Preserve the reconnect signal until a real read consumes it.
+            _hadFailure = previousFailure || _hadFailure;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            Disconnect();
+            _hadFailure = true;
+            throw new TimeoutException("The privileged ETW broker health check timed out.");
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or BrokerProtocolException)
+        {
+            Disconnect();
+            _hadFailure = true;
+            throw;
+        }
+    }
 
     private async ValueTask<bool> EnsureConnectedAsync(CancellationToken cancellationToken)
     {

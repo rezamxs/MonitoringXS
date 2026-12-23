@@ -71,9 +71,9 @@ internal sealed class BrokerSettingsStatusProvider(
             return BrokerStatusPresentation.Create(BrokerOperationalState.ConnectionUnavailable, localization);
         }
 
-        NetworkEventBatch network = await client.ReadNetworkBatchAsync([], cancellationToken);
+        (MetricAvailability availability, string? detail) = await client.ProbeAsync(cancellationToken);
         return BrokerStatusPresentation.Create(
-            BrokerConnectionClassifier.Classify(network.Availability, network.Detail),
+            BrokerConnectionClassifier.Classify(availability, detail),
             localization);
     }
 }
@@ -154,7 +154,6 @@ internal static class BrokerStatusPresentation
     }
 }
 
-#pragma warning disable CA1001 // Save serialization gate lives for the app lifetime.
 public sealed partial class SettingsPageViewModel : ObservableObject, IDisposable
 {
     private static readonly TimeSpan SaveDebounce = TimeSpan.FromMilliseconds(100);
@@ -730,4 +729,3 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IDisposabl
         _brokerRefreshGate.Dispose();
     }
 }
-#pragma warning restore CA1001

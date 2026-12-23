@@ -91,6 +91,8 @@ public sealed partial class MainWindow : Window, IDisposable
 
     public MainWindowViewModel ViewModel { get; }
 
+    internal bool DeferDisposeToHost { get; set; }
+
     public string SelectedNavigationTag =>
         (PrimaryNavigation.SelectedItem as NavigationViewItem)?.Tag?.ToString() ?? "running";
 
@@ -102,6 +104,8 @@ public sealed partial class MainWindow : Window, IDisposable
         ContentDialog dialog = new()
         {
             XamlRoot = Root.XamlRoot,
+            FlowDirection = Root.FlowDirection,
+            RequestedTheme = Root.ActualTheme,
             Title = request.Title,
             Content = request.Message,
             PrimaryButtonText = request.ConfirmButtonText,
@@ -634,6 +638,11 @@ public sealed partial class MainWindow : Window, IDisposable
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        if (DeferDisposeToHost || args.Handled)
+        {
+            return;
+        }
+
         Dispose();
     }
 

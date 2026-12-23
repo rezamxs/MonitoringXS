@@ -681,17 +681,17 @@ public sealed class SqliteMetricHistoryStore :
             SELECT logical_application_id, application_session_id, legacy_continuity_key,
                 MIN(timestamp_utc),
                 $sample_kind, $bucket_seconds, MAX(completeness_availability),
-                AVG(cpu_value), MAX(cpu_availability), $detail,
-                AVG(working_set_value), MAX(working_set_availability), $detail,
-                AVG(process_io_read_value), MAX(process_io_read_availability), $detail,
-                AVG(process_io_write_value), MAX(process_io_write_availability), $detail,
-                AVG(disk_read_value), MAX(disk_read_availability), $detail,
-                AVG(disk_write_value), MAX(disk_write_availability), $detail,
-                AVG(network_download_value), MAX(network_download_availability), $detail,
-                AVG(network_upload_value), MAX(network_upload_availability), $detail,
-                AVG(gpu_util_value), MAX(gpu_util_availability), $detail,
-                AVG(gpu_dedicated_value), MAX(gpu_dedicated_availability), $detail,
-                AVG(gpu_shared_value), MAX(gpu_shared_availability), $detail
+                AVG(cpu_value), CASE WHEN COUNT(cpu_value) = 0 THEN MAX(cpu_availability) WHEN COUNT(cpu_value) = COUNT(*) AND MIN(cpu_availability) = 0 AND MAX(cpu_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(working_set_value), CASE WHEN COUNT(working_set_value) = 0 THEN MAX(working_set_availability) WHEN COUNT(working_set_value) = COUNT(*) AND MIN(working_set_availability) = 0 AND MAX(working_set_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(process_io_read_value), CASE WHEN COUNT(process_io_read_value) = 0 THEN MAX(process_io_read_availability) WHEN COUNT(process_io_read_value) = COUNT(*) AND MIN(process_io_read_availability) = 0 AND MAX(process_io_read_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(process_io_write_value), CASE WHEN COUNT(process_io_write_value) = 0 THEN MAX(process_io_write_availability) WHEN COUNT(process_io_write_value) = COUNT(*) AND MIN(process_io_write_availability) = 0 AND MAX(process_io_write_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(disk_read_value), CASE WHEN COUNT(disk_read_value) = 0 THEN MAX(disk_read_availability) WHEN COUNT(disk_read_value) = COUNT(*) AND MIN(disk_read_availability) = 0 AND MAX(disk_read_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(disk_write_value), CASE WHEN COUNT(disk_write_value) = 0 THEN MAX(disk_write_availability) WHEN COUNT(disk_write_value) = COUNT(*) AND MIN(disk_write_availability) = 0 AND MAX(disk_write_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(network_download_value), CASE WHEN COUNT(network_download_value) = 0 THEN MAX(network_download_availability) WHEN COUNT(network_download_value) = COUNT(*) AND MIN(network_download_availability) = 0 AND MAX(network_download_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(network_upload_value), CASE WHEN COUNT(network_upload_value) = 0 THEN MAX(network_upload_availability) WHEN COUNT(network_upload_value) = COUNT(*) AND MIN(network_upload_availability) = 0 AND MAX(network_upload_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(gpu_util_value), CASE WHEN COUNT(gpu_util_value) = 0 THEN MAX(gpu_util_availability) WHEN COUNT(gpu_util_value) = COUNT(*) AND MIN(gpu_util_availability) = 0 AND MAX(gpu_util_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(gpu_dedicated_value), CASE WHEN COUNT(gpu_dedicated_value) = 0 THEN MAX(gpu_dedicated_availability) WHEN COUNT(gpu_dedicated_value) = COUNT(*) AND MIN(gpu_dedicated_availability) = 0 AND MAX(gpu_dedicated_availability) = 0 THEN 0 ELSE 1 END, $detail,
+                AVG(gpu_shared_value), CASE WHEN COUNT(gpu_shared_value) = 0 THEN MAX(gpu_shared_availability) WHEN COUNT(gpu_shared_value) = COUNT(*) AND MIN(gpu_shared_availability) = 0 AND MAX(gpu_shared_availability) = 0 THEN 0 ELSE 1 END, $detail
             FROM metric_samples
             WHERE sample_kind = $raw_kind
               AND timestamp_utc < $raw_cutoff
@@ -805,6 +805,7 @@ public sealed class SqliteMetricHistoryStore :
         SqliteConnection connection,
         CancellationToken cancellationToken)
     {
+        bool deletedAny = false;
         for (int pass = 0; pass < 32 && DatabaseBytes() > _options.MaximumDatabaseBytes; pass++)
         {
             await using SqliteCommand command = connection.CreateCommand();
@@ -820,10 +821,49 @@ public sealed class SqliteMetricHistoryStore :
             {
                 break;
             }
+
+            deletedAny = true;
         }
 
-        SetError("History database exceeded size limit; oldest samples were pruned.");
+        if (deletedAny)
+        {
+            await ReclaimFreePagesAsync(connection, cancellationToken).ConfigureAwait(false);
+            SetError("History database exceeded size limit; oldest samples were pruned.");
+        }
+
         Interlocked.Exchange(ref _databaseBytes, DatabaseBytes());
+    }
+
+    private static async Task ReclaimFreePagesAsync(
+        SqliteConnection connection,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            int autoVacuum = Convert.ToInt32(
+                await ExecuteScalarAsync(connection, "PRAGMA auto_vacuum;", cancellationToken)
+                    .ConfigureAwait(false),
+                CultureInfo.InvariantCulture);
+            if (autoVacuum == 2)
+            {
+                await ExecutePragmaAsync(connection, "PRAGMA incremental_vacuum;", cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await ExecutePragmaAsync(connection, "PRAGMA auto_vacuum = INCREMENTAL;", cancellationToken)
+                    .ConfigureAwait(false);
+                await ExecutePragmaAsync(connection, "VACUUM;", cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            await ExecutePragmaAsync(connection, "PRAGMA wal_checkpoint(TRUNCATE);", cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Trace.TraceWarning("SQLite space reclamation failed ({0}).", exception.GetType().Name);
+        }
     }
 
     private async Task<SqliteConnection> OpenInitializedConnectionAsync(
@@ -836,7 +876,7 @@ public sealed class SqliteMetricHistoryStore :
         }
         catch (SqliteException exception) when (IsCorruption(exception))
         {
-            _initialized = false;
+            Volatile.Write(ref _initialized, false);
             RecoverCorruptDatabase();
             return await OpenAndInitializeConnectionAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -849,7 +889,7 @@ public sealed class SqliteMetricHistoryStore :
         {
             DataSource = _options.DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            Cache = SqliteCacheMode.Private,
             DefaultTimeout = 5,
             Pooling = false
         };
@@ -893,6 +933,31 @@ public sealed class SqliteMetricHistoryStore :
             if (_initialized)
             {
                 return;
+            }
+
+            // Must run before PRAGMA journal_mode = WAL; (which initializes the
+            // database header) so SQLite applies INCREMENTAL mode without a VACUUM.
+            try
+            {
+                long tableCount = Convert.ToInt64(
+                    await ExecuteScalarAsync(
+                        connection,
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table';",
+                        cancellationToken).ConfigureAwait(false),
+                    CultureInfo.InvariantCulture);
+                int autoVacuum = Convert.ToInt32(
+                    await ExecuteScalarAsync(connection, "PRAGMA auto_vacuum;", cancellationToken)
+                        .ConfigureAwait(false),
+                    CultureInfo.InvariantCulture);
+                if (autoVacuum == 0 && tableCount == 0)
+                {
+                    await ExecutePragmaAsync(connection, "PRAGMA auto_vacuum = INCREMENTAL;", cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (SqliteException exception)
+            {
+                Trace.TraceWarning("SQLite auto_vacuum configuration failed ({0}).", exception.SqliteErrorCode);
             }
 
             try

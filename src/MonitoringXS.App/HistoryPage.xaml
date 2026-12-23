@@ -107,12 +107,18 @@
                     UseSystemFocusVisuals="True">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="models:MetricHistoryApplication">
-                            <StackPanel Spacing="2">
+                            <StackPanel Spacing="2" ToolTipService.ToolTip="{Binding LogicalApplicationId}">
                                 <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock
                                     FontSize="11"
                                     Foreground="{StaticResource SecondaryTextBrush}"
                                     Text="{Binding UpdatedUtc, Converter={StaticResource HistoryLastActivityConverter}}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    FlowDirection="LeftToRight"
+                                    FontSize="10"
+                                    Foreground="{StaticResource SecondaryTextBrush}"
+                                    Text="{Binding LogicalApplicationId}"
                                     TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </DataTemplate>
@@ -146,16 +152,19 @@
                 Foreground="{StaticResource PrimaryTextBrush}"
                 Text="{Binding StatusText, Mode=OneWay}"
                 TextWrapping="Wrap" />
-            <StackPanel Orientation="Horizontal" Spacing="12">
+            <StackPanel Orientation="Vertical" Spacing="2">
                 <TextBlock
                     Foreground="{StaticResource SecondaryTextBrush}"
-                    Text="{Binding SelectedRangeText, Mode=OneWay}" />
+                    Text="{Binding SelectedRangeText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
                 <TextBlock
                     Foreground="{StaticResource SecondaryTextBrush}"
-                    Text="{Binding LastUpdatedText, Mode=OneWay}" />
+                    Text="{Binding LastUpdatedText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
                 <TextBlock
                     Foreground="{StaticResource SecondaryTextBrush}"
-                    Text="{Binding QueryPerformanceText, Mode=OneWay}" />
+                    Text="{Binding QueryPerformanceText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
             </StackPanel>
             <TextBlock
                 x:Uid="HistoryChartLegend"
@@ -176,7 +185,7 @@
                         ItemsStretch="Fill"
                         MinColumnSpacing="12"
                         MinItemHeight="260"
-                        MinItemWidth="400"
+                        MinItemWidth="320"
                         MinRowSpacing="12"
                         Orientation="Horizontal" />
                 </ItemsRepeater.Layout>

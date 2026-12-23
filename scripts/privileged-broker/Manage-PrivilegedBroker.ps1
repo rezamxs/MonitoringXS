@@ -79,6 +79,35 @@ function Get-InstallPaths {
     }
 }
 
+function ConvertTo-NativeArgument {
+    param([string]$Value)
+    if ($Value.Length -gt 0 -and $Value -notmatch '[\s"]') {
+        return $Value
+    }
+    $builder = [System.Text.StringBuilder]::new('"')
+    $backslashes = 0
+    foreach ($char in $Value.ToCharArray()) {
+        if ($char -eq '\') {
+            $backslashes++
+        } elseif ($char -eq '"') {
+            $null = $builder.Append('\', ($backslashes * 2) + 1)
+            $null = $builder.Append('"')
+            $backslashes = 0
+        } else {
+            if ($backslashes -gt 0) {
+                $null = $builder.Append('\', $backslashes)
+                $backslashes = 0
+            }
+            $null = $builder.Append($char)
+        }
+    }
+    if ($backslashes -gt 0) {
+        $null = $builder.Append('\', $backslashes * 2)
+    }
+    $null = $builder.Append('"')
+    return $builder.ToString()
+}
+
 function Invoke-DotNetPublish {
     param(
         [string]$Root,
@@ -86,9 +115,7 @@ function Invoke-DotNetPublish {
     )
     $project = Join-Path $Root 'src\MonitoringXS.PrivilegedBroker\MonitoringXS.PrivilegedBroker.csproj'
     $arguments = @('publish', $project, '-c', 'Release', '-o', $OutputRoot)
-    $quoted = ($arguments | ForEach-Object {
-        '"' + $_.Replace('"', '\"') + '"'
-    }) -join ' '
+    $quoted = ($arguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' '
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = 'dotnet'
     $start.Arguments = $quoted
@@ -125,7 +152,8 @@ function Invoke-Elevated {
             $childArguments += @("-$key", [string]$Arguments[$key])
         }
     }
-    $child = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList $childArguments
+    $quotedArguments = $childArguments | ForEach-Object { ConvertTo-NativeArgument ([string]$_) }
+    $child = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList $quotedArguments
     if ($child.ExitCode -ne 0) {
         throw "Elevated $ChildMode failed with exit code $($child.ExitCode)."
     }
@@ -221,6 +249,12 @@ function Install-Internal {
         }
         New-Item -ItemType Directory -Path $paths.Root -Force | Out-Null
         Copy-Item -Path (Join-Path $Package '*') -Destination $paths.Root -Recurse -Force
+        $parsedUserSid = [Security.Principal.SecurityIdentifier]::new($UserSid)
+        if (-not $parsedUserSid.IsAccountSid() -or $SessionId -le 0) {
+            throw 'Invalid broker target user SID or interactive session ID.'
+        }
+        $UserSid = $parsedUserSid.Value
+
         $productRoot = Split-Path -Parent $paths.Root
         & icacls.exe $productRoot /grant:r "*$($UserSid):(RX)" | Out-Null
         if ($LASTEXITCODE -ne 0) {
@@ -234,12 +268,9 @@ function Install-Internal {
             throw 'Could not apply the broker installation-directory ACL.'
         }
 
-        $logonArgument = if ([string]::IsNullOrWhiteSpace($LogonSid)) {
-            ''
-        } else {
-            " --logon-sid $LogonSid"
-        }
-        $binaryPath = "`"$($paths.Executable)`" --user-sid $UserSid --session $SessionId$logonArgument"
+        # Do not bind the persistent service to an ephemeral Logon SID; the
+        # client binds to UserSid + SessionId so sign-out/reboot keeps working.
+        $binaryPath = "`"$($paths.Executable)`" --user-sid $UserSid --session $SessionId"
         Invoke-Sc @(
             'create',
             $serviceName,
@@ -370,7 +401,7 @@ try {
         $exitCode = $script:StatusExitCode
     } elseif ($Mode -eq 'Install') {
         $identity = if (-not [string]::IsNullOrWhiteSpace($UserSid) -and $SessionId -gt 0) {
-            [ordered]@{ UserSid = $UserSid; LogonSid = $LogonSid; SessionId = $SessionId }
+            [ordered]@{ UserSid = $UserSid; SessionId = $SessionId }
         } else {
             Get-ClientIdentity
         }
@@ -385,12 +416,11 @@ try {
         }
         if (Test-Administrator) {
             Install-Internal $script:RepositoryRoot $temporaryPackage `
-                $identity.UserSid $identity.LogonSid $identity.SessionId
+                $identity.UserSid '' $identity.SessionId
         } else {
             Invoke-Elevated 'Install' @{
                 PackageRoot = $temporaryPackage
                 UserSid = $identity.UserSid
-                LogonSid = $identity.LogonSid
                 SessionId = $identity.SessionId
             }
         }
