@@ -11,6 +11,8 @@ See which **applications** — not which dozens of helper processes — are usin
 
 Monitoring XS is a native Windows desktop monitor built with `.NET 10` and `WinUI 3`. It groups related processes (for example, Chrome or Visual Studio Code helpers) into logical applications so you can inspect combined usage honestly: **unavailable metrics are never displayed as zero.**
 
+![Monitoring XS running on Windows showing grouped applications with live CPU, memory, I/O, disk, network, and GPU metrics](docs/images/running-apps.png)
+
 ![Four example browser processes grouped into one application with combined CPU and memory usage](docs/images/process-grouping.png)
 
 *Illustration with sample data. The four processes together use 12.4% CPU and 1,024 MB of memory.*
