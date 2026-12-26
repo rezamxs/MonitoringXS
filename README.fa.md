@@ -6,22 +6,28 @@
 
 </div>
 
-[![CI](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/rezamxs/MonitoringXS/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/codeql.yml)
-[![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?include_prereleases&sort=semver)](https://github.com/rezamxs/MonitoringXS/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?sort=semver&include_prereleases=true&style=flat-square&color=087F8C)](https://github.com/rezamxs/MonitoringXS/releases)
+[![Release asset downloads](https://img.shields.io/github/downloads/rezamxs/MonitoringXS/total?style=flat-square&label=asset%20downloads&color=4267AC)](https://github.com/rezamxs/MonitoringXS/releases)
+[![MIT license](https://img.shields.io/badge/license-MIT-42526A?style=flat-square)](LICENSE)
 
 <div dir="rtl">
 
-ببینید کدام **برنامه‌ها** — نه ده‌ها پروسه‌ی کمکی‌شان — از CPU، حافظه، دیسک، شبکه و GPU ویندوز شما استفاده می‌کنند.
+وقتی مرورگر ده‌ها فرایند دارد، کدام برنامه بیشترین حافظه را مصرف می‌کند؟ **Monitoring XS** مصرف پردازنده، حافظه، دیسک، شبکه و GPU را برای هر برنامه یک‌جا نشان می‌دهد. دادهٔ ناموجود با صفر تفاوت دارد و در برنامه جداگانه مشخص می‌شود.
 
-Monitoring XS یک مانیتور بومی دسکتاپ برای ویندوز با `.NET 10` و `WinUI 3` است. پروسه‌های مرتبط (مثل پروسه‌های کمکی Chrome یا Visual Studio Code) را در قالب **برنامه‌های منطقی** گروه‌بندی می‌کند و مصرف واقعی را صادقانه نشان می‌دهد: **داده‌ی ناموجود هرگز صفر نمایش داده نمی‌شود.**
+[دریافت نسخهٔ بتای ویندوز](https://github.com/rezamxs/MonitoringXS/releases/tag/v1.0.2) · [معماری](docs/ARCHITECTURE.md) · [گزارش عملکرد](docs/PERFORMANCE.md)
 
 ![نمای واقعی Monitoring XS در ویندوز با دسته‌بندی برنامه‌ها و متریک‌های زنده CPU، حافظه، دیسک، شبکه و GPU](docs/images/running-apps.png)
+
+<details>
+<summary>مثال تصویری از تجمیع چهار فرایند</summary>
 
 ![تجمیع مصرف پردازنده و حافظهٔ چهار فرایند مرورگر در یک کارت](docs/images/process-grouping.png)
 
 *نمای شماتیک با دادهٔ نمونه. چهار فرایند مرورگر در مجموع ۱۲٫۴٪ از پردازنده و ۱٬۰۲۴ مگابایت حافظه مصرف می‌کنند.*
+
+</details>
 
 ---
 
@@ -68,6 +74,24 @@ Monitoring XS یک مانیتور بومی دسکتاپ برای ویندوز ب
 ---
 
 ## نحوه‌ی کار
+
+```mermaid
+flowchart TD
+  A["Windows collectors"] --> C["Capture pipeline"]
+  B["Optional ETW broker"] --> C
+  C --> D["Application snapshots"]
+  D --> E["WinUI views"]
+  D --> F["Local history queue"]
+  F --> G["SQLite"]
+```
+
+### تصمیم فنی و نتیجهٔ آزمون
+
+[مسیر جمع‌آوری داده](src/MonitoringXS.Application/MonitoringCapturePipeline.cs) برای هر منبع محدودیت زمانی دارد تا یک منبع کند چرخهٔ بعدی را متوقف نکند. [آزمون‌ها](tests/MonitoringXS.Application.Tests/MonitoringCapturePipelineTests.cs) رفتار برنامه را هنگام تأخیر و لغو درخواست بررسی می‌کنند.
+
+در [آزمون ۲۶ ژوئیهٔ ۲۰۲۶](docs/PERFORMANCE.md#2026-07-26-gpu-stabilization-rerun) روی یک دستگاه با ویندوز ۱۰، رابط کاربری در هر ۹۰ نمونه پاسخ‌گو بود. میانگین مصرف CPU در دو بازهٔ ۳۰ ثانیه‌ای پس از گرم‌شدن به‌ترتیب ۰٫۶۷٪ و ۰٫۶۴٪ بود. این اعداد به اجرای آزمایشی همان دستگاه با بیلد Debug مربوط‌اند.
+
+### اجزای برنامه
 
 ۱. **runtime واحد جمع‌آوری:** `MonitoringRuntime` snapshotهای تغییرناپذیر را جمع‌آوری و در `MonitoringSnapshotHub` منتشر می‌کند؛ صفحه‌های UI بدون ساختن collector تکراری مشترک می‌شوند.
 ۲. **برنامه‌ی بدون دسترسی مدیر + broker محدود:** خود برنامه همیشه با سطح `asInvoker` اجرا می‌شود. دیسک فیزیکی و شبکه به ETW کرنل نیاز دارند که داخل `MonitoringXS.PrivilegedEtwBroker` (`LocalSystem`) و از طریق named pipe مخصوص هر کاربر/نشست (با ACL صریح، بررسی مسیر/ACL فایل اجرایی و پروتکل v1) کار می‌کند. ببینید: [docs/SECURITY.md](docs/SECURITY.md) و [ADR 0004](docs/adr/0004-privileged-etw-broker-service.md).

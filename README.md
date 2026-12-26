@@ -2,20 +2,26 @@
 
 **English** | [فارسی](README.fa.md)
 
-[![CI](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/rezamxs/MonitoringXS/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/codeql.yml)
-[![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?include_prereleases&sort=semver)](https://github.com/rezamxs/MonitoringXS/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?sort=semver&include_prereleases=true&style=flat-square&color=087F8C)](https://github.com/rezamxs/MonitoringXS/releases)
+[![Release asset downloads](https://img.shields.io/github/downloads/rezamxs/MonitoringXS/total?style=flat-square&label=asset%20downloads&color=4267AC)](https://github.com/rezamxs/MonitoringXS/releases)
+[![MIT license](https://img.shields.io/badge/license-MIT-42526A?style=flat-square)](LICENSE)
 
-See which **applications** — not which dozens of helper processes — are using your CPU, memory, disk, network, and GPU on Windows.
+**Which app is using your memory?** Monitoring XS groups related Windows processes into a single application card. Compare CPU, memory, disk, network and GPU usage, then inspect individual processes. Missing measurements stay visibly unavailable.
 
-Monitoring XS is a native Windows desktop monitor built with `.NET 10` and `WinUI 3`. It groups related processes (for example, Chrome or Visual Studio Code helpers) into logical applications so you can inspect combined usage honestly: **unavailable metrics are never displayed as zero.**
+[Download the Windows beta](https://github.com/rezamxs/MonitoringXS/releases/tag/v1.0.2) · [Architecture](docs/ARCHITECTURE.md) · [Performance report](docs/PERFORMANCE.md)
 
 ![Monitoring XS running on Windows showing grouped applications with live CPU, memory, I/O, disk, network, and GPU metrics](docs/images/running-apps.png)
+
+<details>
+<summary>Example · How four browser processes become one app card</summary>
 
 ![Four example browser processes grouped into one application with combined CPU and memory usage](docs/images/process-grouping.png)
 
 *Illustration with sample data. The four processes together use 12.4% CPU and 1,024 MB of memory.*
+
+</details>
 
 ---
 
@@ -62,6 +68,24 @@ The MSI is self-contained (no separate .NET or Windows App SDK runtime required)
 ---
 
 ## How it works
+
+```mermaid
+flowchart TD
+  A["Windows collectors"] --> C["Capture pipeline"]
+  B["Optional ETW broker"] --> C
+  C --> D["Application snapshots"]
+  D --> E["WinUI views"]
+  D --> F["Local history queue"]
+  F --> G["SQLite"]
+```
+
+### What happens when a collector stalls?
+
+The [capture pipeline](src/MonitoringXS.Application/MonitoringCapturePipeline.cs) enforces a deadline for each source. [Pipeline tests](tests/MonitoringXS.Application.Tests/MonitoringCapturePipelineTests.cs) cover slow collectors, cancellation and recovery on the next cycle.
+
+In the [26 July 2026 Windows 10 run](docs/PERFORMANCE.md#2026-07-26-gpu-stabilization-rerun), UI Automation recorded **90 responsive samples out of 90**. CPU usage averaged **0.67% and 0.64%** across two 30-second intervals after warm-up. These figures describe a single machine running the WinUI Debug harness. The report also documents gaps in GPU coverage.
+
+### Runtime components
 
 1. **Single capture runtime:** `MonitoringRuntime` collects immutable snapshots and pushes them to `MonitoringSnapshotHub`; UI views subscribe without starting duplicate collectors.
 2. **Unelevated app + restricted broker:** The main app always runs unelevated (`asInvoker`). Physical Disk and Network require kernel ETW, which runs inside `MonitoringXS.PrivilegedEtwBroker` (`LocalSystem`) over a per-user, per-session named pipe protected by explicit ACLs, executable path/ACL checks, and strict v1 JSON framing. See [docs/SECURITY.md](docs/SECURITY.md) and [ADR 0004](docs/adr/0004-privileged-etw-broker-service.md).
