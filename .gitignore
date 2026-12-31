@@ -31,6 +31,11 @@ context-packs/
 TestResults/Coverage/
 .artifacts/sbom/
 
+# Secrets and local environment files
+.env
+.env.local
+.env.*.local
+
 # Removed agent-only artifacts; keep them out of the public tree
 /.agents/
 /AGENTS.md

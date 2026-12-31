@@ -182,6 +182,8 @@ Public beta (`main`). Pushing a `v*` tag automatically verifies version alignmen
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request.
 
-## License
+## Third-party notices and license
+
+Third-party package and font attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [MIT License](LICENSE) — created and maintained by [rezamxs](https://github.com/rezamxs).

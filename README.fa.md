@@ -210,7 +210,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\installer\Bui
 
 پیش از ارسال pull request، [CONTRIBUTING.md](CONTRIBUTING.md) و [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) را مطالعه کنید.
 
-## مجوز
+## منابع شخص ثالث و مجوز
+
+فهرست بسته‌ها و فونت‌های شخص ثالث در [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) آمده است.
 
 منتشرشده تحت [مجوز MIT](LICENSE) — ساخته و نگهداری‌شده توسط [rezamxs](https://github.com/rezamxs).
 
