@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/rezamxs/MonitoringXS/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rezamxs/MonitoringXS/actions/workflows/codeql.yml)
-[![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?sort=semver&include_prereleases=true&style=flat-square&color=087F8C)](https://github.com/rezamxs/MonitoringXS/releases)
+[![Release](https://img.shields.io/github/v/release/rezamxs/MonitoringXS?sort=semver&include_prereleases&style=flat-square&color=087F8C)](https://github.com/rezamxs/MonitoringXS/releases)
 [![Release asset downloads](https://img.shields.io/github/downloads/rezamxs/MonitoringXS/total?style=flat-square&label=asset%20downloads&color=4267AC)](https://github.com/rezamxs/MonitoringXS/releases)
 [![MIT license](https://img.shields.io/badge/license-MIT-42526A?style=flat-square)](LICENSE)
 
